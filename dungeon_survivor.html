@@ -393,7 +393,7 @@
             }
             
             update(deltaTime) {
-                if (deltaTime > 100) deltaTime = 16;
+                deltaTime = Math.min(deltaTime, 100);
                 
                 this.gameTime += deltaTime;
                 this.waveTimer += deltaTime;
