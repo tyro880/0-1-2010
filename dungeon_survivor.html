@@ -1,0 +1,1813 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>地牢幸存者</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #0f0f1a; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            min-height: 100vh;
+            font-family: 'Microsoft YaHei', sans-serif;
+            overflow: hidden;
+        }
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 0 50px rgba(138, 43, 226, 0.3);
+        }
+        #gameCanvas {
+            display: block;
+            background: #1a1a2e;
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #upgradePanel, #gameOverPanel {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(26, 26, 46, 0.95);
+            border: 3px solid #8a2be2;
+            border-radius: 15px;
+            padding: 30px;
+            text-align: center;
+            pointer-events: auto;
+            display: none;
+            box-shadow: 0 0 30px rgba(138, 43, 226, 0.5);
+        }
+        #upgradePanel h2, #gameOverPanel h2 {
+            color: #ffd700;
+            margin-bottom: 20px;
+            font-size: 28px;
+            text-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+        }
+        #gameOverPanel h2 { color: #ff4444; }
+        .upgrade-card {
+            display: inline-block;
+            width: 180px;
+            background: rgba(138, 43, 226, 0.2);
+            border: 2px solid #6a0dad;
+            border-radius: 10px;
+            padding: 15px;
+            margin: 0 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+            pointer-events: auto;
+        }
+        .upgrade-card:hover {
+            background: rgba(138, 43, 226, 0.4);
+            border-color: #9932cc;
+            transform: translateY(-5px);
+            box-shadow: 0 5px 20px rgba(138, 43, 226, 0.4);
+        }
+        .upgrade-card h3 {
+            color: #00ff88;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+        .upgrade-card p {
+            color: #aaa;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .upgrade-card.weapon {
+            border-color: #ff6b35;
+            background: rgba(255, 107, 53, 0.1);
+        }
+        .upgrade-card.weapon:hover {
+            background: rgba(255, 107, 53, 0.3);
+        }
+        .upgrade-card.weapon h3 {
+            color: #ff6b35;
+        }
+        #gameOverPanel .stat {
+            color: #ddd;
+            font-size: 18px;
+            margin: 15px 0;
+        }
+        #gameOverPanel .stat span {
+            color: #00ff88;
+            font-weight: bold;
+        }
+        #restartBtn, #gameOverRestart {
+            margin-top: 25px;
+            padding: 12px 40px;
+            font-size: 18px;
+            background: linear-gradient(135deg, #8a2be2, #6a0dad);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+            pointer-events: auto;
+        }
+        #restartBtn:hover, #gameOverRestart:hover {
+            background: linear-gradient(135deg, #9932cc, #7b1cbe);
+            transform: scale(1.05);
+            box-shadow: 0 5px 20px rgba(138, 43, 226, 0.5);
+        }
+        #startScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(15, 15, 26, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            pointer-events: auto;
+            z-index: 100;
+        }
+        #startScreen h1 {
+            color: #8a2be2;
+            font-size: 48px;
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px rgba(138, 43, 226, 0.5);
+        }
+        #startScreen p {
+            color: #aaa;
+            font-size: 18px;
+            margin-bottom: 40px;
+        }
+        #startBtn {
+            padding: 15px 60px;
+            font-size: 22px;
+            background: linear-gradient(135deg, #8a2be2, #6a0dad);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        #startBtn:hover {
+            background: linear-gradient(135deg, #9932cc, #7b1cbe);
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="960" height="640"></canvas>
+        <div id="ui">
+            <div id="startScreen">
+                <h1>地牢幸存者</h1>
+                <p>使用 WASD 移动，自动攻击敌人</p>
+                <button id="startBtn">开始游戏</button>
+            </div>
+            <div id="upgradePanel">
+                <h2>等级提升！选择强化</h2>
+                <div id="upgradeOptions"></div>
+                <button id="restartBtn" style="display:none;">再来一局</button>
+            </div>
+            <div id="gameOverPanel">
+                <h2>游戏结束</h2>
+                <div class="stat">存活时间: <span id="surviveTime">00:00</span></div>
+                <div class="stat">击杀数: <span id="killCount">0</span></div>
+                <div class="stat">造成伤害: <span id="totalDamage">0</span></div>
+                <div class="stat">获得经验: <span id="totalExp">0</span></div>
+                <div class="stat">最高等级: <span id="maxLevel">1</span></div>
+                <button id="gameOverRestart">再来一局</button>
+                <p style="color:#666;margin-top:15px;font-size:14px;">按空格键快速重开</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 游戏配置
+        const CANVAS_WIDTH = 960;
+        const CANVAS_HEIGHT = 640;
+        const GRID_SIZE = 40;
+
+        // 游戏状态枚举
+        const GameState = {
+            MENU: 'menu',
+            PLAYING: 'playing',
+            UPGRADING: 'upgrading',
+            GAMEOVER: 'gameover'
+        };
+
+        // 升级选项数据
+        const UPGRADES = {
+            attributes: [
+                { name: '伤害+5', desc: '所有武器伤害增加5点', type: 'damage', value: 5 },
+                { name: '攻速+10%', desc: '攻击速度提升10%', type: 'attackSpeed', value: 0.1 },
+                { name: '移速+10%', desc: '移动速度提升10%', type: 'moveSpeed', value: 0.1 },
+                { name: '拾取范围+20%', desc: '经验宝石拾取范围增加20%', type: 'pickupRange', value: 0.2 },
+                { name: '生命上限+20', desc: '最大生命值增加20点', type: 'maxHealth', value: 20 },
+                { name: '恢复30血', desc: '立即恢复30点生命值', type: 'heal', value: 30 }
+            ],
+            weapons: [
+                { name: '飞刀升级', desc: '飞刀伤害+10，3级后双发', type: 'weapon_knife', value: 1 },
+                { name: '法球环绕', desc: '2个光球绕角色转，触碰伤害5', type: 'weapon_orb', value: 1 },
+                { name: '散射火球', desc: '向前扇形发射3个火球', type: 'weapon_fireball', value: 1 },
+                { name: '连锁闪电', desc: '每2秒对3个敌人连锁闪电', type: 'weapon_lightning', value: 1 }
+            ]
+        };
+
+        // 游戏主类
+        class Game {
+            constructor() {
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.state = GameState.MENU;
+                
+                // 游戏时间和波次
+                this.gameTime = 0;
+                this.lastTime = 0;
+                this.wave = 1;
+                this.waveTimer = 0;
+                this.WAVE_DURATION = 30000;
+                
+                // 统计数据
+                this.killCount = 0;
+                this.totalDamage = 0;
+                this.totalExp = 0;
+                this.maxLevel = 1;
+                
+                // 屏幕震动
+                this.screenShake = 0;
+                this.screenShakeDuration = 0;
+                
+                // 升级金色光晕
+                this.goldenGlow = 0;
+                
+                // 输入状态
+                this.keys = {};
+                
+                // 对象池管理
+                this.bulletPool = [];
+                this.particlePool = [];
+                this.maxPoolSize = 100;
+                
+                // 游戏对象
+                this.player = null;
+                this.enemies = [];
+                this.bullets = [];
+                this.particles = [];
+                this.expGems = [];
+                this.weapons = [];
+                
+                // 敌人配置
+                this.enemyConfigs = {
+                    skeleton: { speed: 1.5, health: 30, color: '#ffffff', size: 15, name: '骷髅' },
+                    bat: { speed: 3.5, health: 15, color: '#9932cc', size: 12, name: '蝙蝠', wobble: true },
+                    golem: { speed: 0.8, health: 150, color: '#808080', size: 22, name: '石头人' }
+                };
+                
+                this.init();
+            }
+            
+            init() {
+                this.initPools();
+                
+                document.addEventListener('keydown', (e) => {
+                    this.keys[e.key.toLowerCase()] = true;
+                    if (e.code === 'Space' && this.state === GameState.GAMEOVER) {
+                        this.restart();
+                    }
+                });
+                document.addEventListener('keyup', (e) => {
+                    this.keys[e.key.toLowerCase()] = false;
+                });
+                
+                document.getElementById('startBtn').addEventListener('click', () => this.start());
+                document.getElementById('gameOverRestart').addEventListener('click', () => this.restart());
+                document.getElementById('restartBtn').addEventListener('click', () => this.restart());
+                
+                requestAnimationFrame((t) => this.gameLoop(t));
+            }
+            
+            initPools() {
+                for (let i = 0; i < this.maxPoolSize; i++) {
+                    this.bulletPool.push({
+                        active: false,
+                        x: 0, y: 0,
+                        vx: 0, vy: 0,
+                        damage: 0,
+                        pierce: 0,
+                        hitEnemies: new Set(),
+                        type: 'knife',
+                        owner: 'player',
+                        size: 6
+                    });
+                }
+                
+                for (let i = 0; i < this.maxPoolSize * 2; i++) {
+                    this.particlePool.push({
+                        active: false,
+                        x: 0, y: 0,
+                        vx: 0, vy: 0,
+                        color: '#ffffff',
+                        alpha: 1,
+                        life: 1,
+                        maxLife: 1,
+                        size: 4
+                    });
+                }
+            }
+            
+            start() {
+                document.getElementById('startScreen').style.display = 'none';
+                this.reset();
+                this.state = GameState.PLAYING;
+            }
+            
+            reset() {
+                this.gameTime = 0;
+                this.wave = 1;
+                this.waveTimer = 0;
+                this.killCount = 0;
+                this.totalDamage = 0;
+                this.totalExp = 0;
+                this.maxLevel = 1;
+                this.screenShake = 0;
+                this.goldenGlow = 0;
+                
+                this.enemies = [];
+                this.bullets = [];
+                this.particles = [];
+                this.expGems = [];
+                this.weapons = [];
+                
+                this.bulletPool.forEach(b => b.active = false);
+                this.particlePool.forEach(p => p.active = false);
+                
+                this.player = new Player(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+                
+                this.weapons.push(new KnifeWeapon(this.player));
+                
+                document.getElementById('upgradePanel').style.display = 'none';
+                document.getElementById('gameOverPanel').style.display = 'none';
+            }
+            
+            restart() {
+                this.reset();
+                this.state = GameState.PLAYING;
+            }
+            
+            gameLoop(currentTime) {
+                const deltaTime = currentTime - this.lastTime;
+                this.lastTime = currentTime;
+                
+                this.ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+                
+                this.ctx.save();
+                
+                if (this.screenShake > 0) {
+                    const offsetX = (Math.random() - 0.5) * this.screenShake * 2;
+                    const offsetY = (Math.random() - 0.5) * this.screenShake * 2;
+                    this.ctx.translate(offsetX, offsetY);
+                }
+                
+                this.drawBackground();
+                
+                if (this.state === GameState.PLAYING) {
+                    this.update(deltaTime);
+                }
+                
+                this.draw();
+                
+                this.ctx.restore();
+                
+                if (this.goldenGlow > 0) {
+                    this.drawGoldenGlow();
+                }
+                
+                if (this.state !== GameState.MENU) {
+                    this.drawUI();
+                }
+                
+                requestAnimationFrame((t) => this.gameLoop(t));
+            }
+            
+            update(deltaTime) {
+                if (deltaTime > 100) deltaTime = 16;
+                
+                this.gameTime += deltaTime;
+                this.waveTimer += deltaTime;
+                
+                if (this.screenShakeDuration > 0) {
+                    this.screenShakeDuration -= deltaTime;
+                    this.screenShake = this.screenShakeDuration / 500 * 10;
+                    if (this.screenShakeDuration <= 0) {
+                        this.screenShake = 0;
+                    }
+                }
+                
+                if (this.goldenGlow > 0) {
+                    this.goldenGlow -= deltaTime / 300;
+                    if (this.goldenGlow < 0) this.goldenGlow = 0;
+                }
+                
+                if (this.waveTimer >= this.WAVE_DURATION) {
+                    this.waveTimer = 0;
+                    this.wave++;
+                    if (this.wave === 5) {
+                        this.spawnBoss();
+                    }
+                }
+                
+                this.spawnEnemies();
+                
+                this.player.update(this.keys, deltaTime);
+                
+                this.weapons.forEach(weapon => {
+                    weapon.update(deltaTime, this.enemies, this);
+                });
+                
+                this.updateEnemies(deltaTime);
+                
+                this.updateBullets(deltaTime);
+                
+                this.updateExpGems(deltaTime);
+                
+                this.updateParticles(deltaTime);
+                
+                if (this.player.health <= 0) {
+                    this.gameOver();
+                }
+            }
+            
+            spawnEnemies() {
+                const spawnRate = Math.max(500, 2000 - this.wave * 100);
+                
+                if (Math.random() < 16 / spawnRate) {
+                    const count = Math.min(1 + Math.floor(this.wave / 2), 5);
+                    
+                    for (let i = 0; i < count; i++) {
+                        if (this.wave >= 3 && Math.random() < 0.1) {
+                            this.spawnElite();
+                            continue;
+                        }
+                        
+                        const types = ['skeleton'];
+                        if (this.wave >= 2) types.push('bat');
+                        if (this.wave >= 3) types.push('golem');
+                        
+                        const type = types[Math.floor(Math.random() * types.length)];
+                        this.spawnEnemy(type);
+                    }
+                }
+            }
+            
+            spawnEnemy(type) {
+                const config = this.enemyConfigs[type];
+                
+                let x, y;
+                const side = Math.floor(Math.random() * 4);
+                
+                switch (side) {
+                    case 0:
+                        x = Math.random() * CANVAS_WIDTH;
+                        y = -20;
+                        break;
+                    case 1:
+                        x = Math.random() * CANVAS_WIDTH;
+                        y = CANVAS_HEIGHT + 20;
+                        break;
+                    case 2:
+                        x = -20;
+                        y = Math.random() * CANVAS_HEIGHT;
+                        break;
+                    case 3:
+                        x = CANVAS_WIDTH + 20;
+                        y = Math.random() * CANVAS_HEIGHT;
+                        break;
+                }
+                
+                this.enemies.push(new Enemy(x, y, config, type));
+            }
+            
+            spawnElite() {
+                const config = {
+                    speed: 1.2,
+                    health: 500,
+                    color: '#ff4444',
+                    size: 30,
+                    name: '精英',
+                    scale: 2
+                };
+                
+                let x, y;
+                const side = Math.floor(Math.random() * 4);
+                
+                switch (side) {
+                    case 0: x = Math.random() * CANVAS_WIDTH; y = -30; break;
+                    case 1: x = Math.random() * CANVAS_WIDTH; y = CANVAS_HEIGHT + 30; break;
+                    case 2: x = -30; y = Math.random() * CANVAS_HEIGHT; break;
+                    case 3: x = CANVAS_WIDTH + 30; y = Math.random() * CANVAS_HEIGHT; break;
+                }
+                
+                const elite = new Enemy(x, y, config, 'elite');
+                elite.isElite = true;
+                this.enemies.push(elite);
+            }
+            
+            spawnBoss() {
+                this.screenShake = 10;
+                this.screenShakeDuration = 500;
+                
+                const config = {
+                    speed: 0.6,
+                    health: 3000,
+                    color: '#8b0000',
+                    size: 50,
+                    name: '骷髅王',
+                    scale: 3
+                };
+                
+                const boss = new Enemy(CANVAS_WIDTH / 2, -60, config, 'boss');
+                boss.isBoss = true;
+                boss.shootTimer = 0;
+                boss.shootInterval = 2000;
+                this.enemies.push(boss);
+            }
+            
+            updateEnemies(deltaTime) {
+                for (let i = this.enemies.length - 1; i >= 0; i--) {
+                    const enemy = this.enemies[i];
+                    
+                    if (enemy.isBoss) {
+                        enemy.shootTimer += deltaTime;
+                        if (enemy.shootTimer >= enemy.shootInterval) {
+                            enemy.shootTimer = 0;
+                            this.bossShoot(enemy);
+                        }
+                    }
+                    
+                    enemy.update(this.player, deltaTime);
+                    
+                    for (let j = i + 1; j < this.enemies.length; j++) {
+                        const other = this.enemies[j];
+                        const dx = enemy.x - other.x;
+                        const dy = enemy.y - other.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        const minDist = enemy.size + other.size;
+                        
+                        if (dist < minDist && dist > 0) {
+                            const overlap = (minDist - dist) / 2;
+                            const nx = dx / dist;
+                            const ny = dy / dist;
+                            enemy.x += nx * overlap * 0.5;
+                            enemy.y += ny * overlap * 0.5;
+                            other.x -= nx * overlap * 0.5;
+                            other.y -= ny * overlap * 0.5;
+                        }
+                    }
+                    
+                    if (this.checkCircleCollision(enemy, this.player)) {
+                        this.player.takeDamage(10 * deltaTime / 1000);
+                    }
+                    
+                    if (enemy.health <= 0) {
+                        this.onEnemyDeath(enemy);
+                        this.enemies.splice(i, 1);
+                    }
+                }
+            }
+            
+            bossShoot(boss) {
+                const bulletCount = 12;
+                const angleStep = (Math.PI * 2) / bulletCount;
+                
+                for (let i = 0; i < bulletCount; i++) {
+                    const angle = i * angleStep;
+                    const speed = 3;
+                    
+                    const bullet = this.getBulletFromPool();
+                    bullet.active = true;
+                    bullet.x = boss.x;
+                    bullet.y = boss.y;
+                    bullet.vx = Math.cos(angle) * speed;
+                    bullet.vy = Math.sin(angle) * speed;
+                    bullet.damage = 20;
+                    bullet.pierce = 999;
+                    bullet.hitEnemies.clear();
+                    bullet.type = 'boss_bullet';
+                    bullet.owner = 'enemy';
+                    bullet.size = 8;
+                    
+                    this.bullets.push(bullet);
+                }
+            }
+            
+            onEnemyDeath(enemy) {
+                this.killCount++;
+                
+                const expAmount = enemy.isBoss ? 100 : (enemy.isElite ? 30 : 10);
+                const gemCount = enemy.isBoss ? 10 : (enemy.isElite ? 3 : 1);
+                
+                for (let i = 0; i < gemCount; i++) {
+                    const offsetX = (Math.random() - 0.5) * 30;
+                    const offsetY = (Math.random() - 0.5) * 30;
+                    this.expGems.push(new ExpGem(
+                        enemy.x + offsetX,
+                        enemy.y + offsetY,
+                        expAmount / gemCount
+                    ));
+                }
+                
+                this.spawnDeathParticles(enemy);
+            }
+            
+            spawnDeathParticles(enemy) {
+                const particleCount = 8;
+                for (let i = 0; i < particleCount; i++) {
+                    const angle = (Math.PI * 2 / particleCount) * i;
+                    const speed = 2 + Math.random() * 2;
+                    
+                    const particle = this.getParticleFromPool();
+                    particle.active = true;
+                    particle.x = enemy.x;
+                    particle.y = enemy.y;
+                    particle.vx = Math.cos(angle) * speed;
+                    particle.vy = Math.sin(angle) * speed;
+                    particle.color = enemy.color;
+                    particle.alpha = 1;
+                    particle.life = 1;
+                    particle.maxLife = 1;
+                    particle.size = 4 + Math.random() * 3;
+                    
+                    this.particles.push(particle);
+                }
+            }
+            
+            updateBullets(deltaTime) {
+                for (let i = this.bullets.length - 1; i >= 0; i--) {
+                    const bullet = this.bullets[i];
+                    
+                    bullet.x += bullet.vx * deltaTime / 16;
+                    bullet.y += bullet.vy * deltaTime / 16;
+                    
+                    if (bullet.x < -50 || bullet.x > CANVAS_WIDTH + 50 ||
+                        bullet.y < -50 || bullet.y > CANVAS_HEIGHT + 50) {
+                        bullet.active = false;
+                        this.bullets.splice(i, 1);
+                        continue;
+                    }
+                    
+                    if (bullet.owner === 'player') {
+                        for (let j = this.enemies.length - 1; j >= 0; j--) {
+                            const enemy = this.enemies[j];
+                            if (bullet.hitEnemies.has(enemy)) continue;
+                            
+                            if (this.checkCircleCollision(bullet, enemy)) {
+                                enemy.takeDamage(bullet.damage);
+                                this.totalDamage += bullet.damage;
+                                bullet.hitEnemies.add(enemy);
+                                
+                                bullet.pierce--;
+                                if (bullet.pierce <= 0) {
+                                    bullet.active = false;
+                                    this.bullets.splice(i, 1);
+                                    break;
+                                }
+                            }
+                        }
+                    } else if (bullet.owner === 'enemy') {
+                        if (this.checkCircleCollision(bullet, this.player)) {
+                            this.player.takeDamage(bullet.damage);
+                            bullet.active = false;
+                            this.bullets.splice(i, 1);
+                        }
+                    }
+                }
+            }
+            
+            updateExpGems(deltaTime) {
+                const pickupRange = 50 * (1 + this.player.pickupRangeBonus);
+                const attractSpeed = 8;
+                
+                for (let i = this.expGems.length - 1; i >= 0; i--) {
+                    const gem = this.expGems[i];
+                    
+                    const dx = this.player.x - gem.x;
+                    const dy = this.player.y - gem.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < pickupRange) {
+                        if (dist > 5) {
+                            const speed = attractSpeed * (1 - dist / pickupRange) + 2;
+                            gem.x += (dx / dist) * speed;
+                            gem.y += (dy / dist) * speed;
+                        }
+                        
+                        if (dist < 20) {
+                            this.player.addExp(gem.value);
+                            this.totalExp += gem.value;
+                            
+                            if (this.player.exp >= this.player.expToNext) {
+                                this.levelUp();
+                            }
+                            
+                            this.expGems.splice(i, 1);
+                        }
+                    }
+                    
+                    gem.update(deltaTime);
+                }
+            }
+            
+            updateParticles(deltaTime) {
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const particle = this.particles[i];
+                    
+                    particle.x += particle.vx;
+                    particle.y += particle.vy;
+                    particle.life -= deltaTime / 500;
+                    particle.alpha = Math.max(0, particle.life);
+                    
+                    if (particle.life <= 0) {
+                        particle.active = false;
+                        this.particles.splice(i, 1);
+                    }
+                }
+            }
+            
+            levelUp() {
+                this.player.level++;
+                this.player.exp -= this.player.expToNext;
+                this.player.expToNext = Math.floor(this.player.expToNext * 1.5);
+                
+                if (this.player.level > this.maxLevel) {
+                    this.maxLevel = this.player.level;
+                }
+                
+                this.goldenGlow = 1;
+                
+                this.state = GameState.UPGRADING;
+                this.showUpgradePanel();
+            }
+            
+            showUpgradePanel() {
+                const panel = document.getElementById('upgradePanel');
+                const optionsContainer = document.getElementById('upgradeOptions');
+                optionsContainer.innerHTML = '';
+                
+                const selectedOptions = [];
+                
+                const attrOptions = [...UPGRADES.attributes];
+                this.shuffleArray(attrOptions);
+                if (attrOptions.length > 0) {
+                    selectedOptions.push({ ...attrOptions[0], category: 'attribute' });
+                }
+                
+                const weaponOptions = [];
+                
+                this.weapons.forEach(w => {
+                    if (w.type === 'knife') {
+                        weaponOptions.push({ 
+                            name: `飞刀升级 (${w.level}/5)`, 
+                            desc: w.level >= 3 ? '双发飞刀，伤害+15' : '飞刀伤害+10',
+                            type: 'weapon_knife', 
+                            value: 1,
+                            category: 'weapon'
+                        });
+                    } else if (w.type === 'orb') {
+                        weaponOptions.push({ 
+                            name: `法球升级 (${w.level}/5)`, 
+                            desc: w.level >= 3 ? '4个法球，伤害+8' : '法球伤害+5',
+                            type: 'weapon_orb', 
+                            value: 1,
+                            category: 'weapon'
+                        });
+                    } else if (w.type === 'fireball') {
+                        weaponOptions.push({ 
+                            name: `火球升级 (${w.level}/5)`, 
+                            desc: w.level >= 3 ? '5个火球，伤害+12' : '火球伤害+8',
+                            type: 'weapon_fireball', 
+                            value: 1,
+                            category: 'weapon'
+                        });
+                    } else if (w.type === 'lightning') {
+                        weaponOptions.push({ 
+                            name: `闪电升级 (${w.level}/5)`, 
+                            desc: w.level >= 3 ? '5个目标，伤害+20' : '闪电伤害+15',
+                            type: 'weapon_lightning', 
+                            value: 1,
+                            category: 'weapon'
+                        });
+                    }
+                });
+                
+                const ownedTypes = this.weapons.map(w => w.type);
+                if (!ownedTypes.includes('orb')) {
+                    weaponOptions.push({ 
+                        name: '法球环绕', 
+                        desc: '2个光球绕角色转，触碰伤害5',
+                        type: 'weapon_orb', 
+                        value: 1,
+                        category: 'weapon'
+                    });
+                }
+                if (!ownedTypes.includes('fireball')) {
+                    weaponOptions.push({ 
+                        name: '散射火球', 
+                        desc: '向前扇形发射3个火球',
+                        type: 'weapon_fireball', 
+                        value: 1,
+                        category: 'weapon'
+                    });
+                }
+                if (!ownedTypes.includes('lightning')) {
+                    weaponOptions.push({ 
+                        name: '连锁闪电', 
+                        desc: '每2秒对3个敌人连锁闪电',
+                        type: 'weapon_lightning', 
+                        value: 1,
+                        category: 'weapon'
+                    });
+                }
+                
+                this.shuffleArray(weaponOptions);
+                if (weaponOptions.length > 0) {
+                    selectedOptions.push(weaponOptions[0]);
+                }
+                
+                const remainingAttrs = attrOptions.slice(1);
+                const remainingWeapons = weaponOptions.slice(1);
+                const allRemaining = [...remainingAttrs.map(a => ({...a, category: 'attribute'})), ...remainingWeapons];
+                this.shuffleArray(allRemaining);
+                if (allRemaining.length > 0 && selectedOptions.length < 3) {
+                    selectedOptions.push(allRemaining[0]);
+                }
+                
+                while (selectedOptions.length < 3) {
+                    const backup = [...UPGRADES.attributes];
+                    this.shuffleArray(backup);
+                    selectedOptions.push({ ...backup[0], category: 'attribute' });
+                }
+                
+                selectedOptions.slice(0, 3).forEach(option => {
+                    const card = document.createElement('div');
+                    card.className = `upgrade-card ${option.category === 'weapon' ? 'weapon' : ''}`;
+                    card.innerHTML = `
+                        <h3>${option.name}</h3>
+                        <p>${option.desc}</p>
+                    `;
+                    card.addEventListener('click', () => this.selectUpgrade(option));
+                    optionsContainer.appendChild(card);
+                });
+                
+                panel.style.display = 'block';
+            }
+            
+            selectUpgrade(option) {
+                if (option.category === 'attribute') {
+                    switch (option.type) {
+                        case 'damage':
+                            this.weapons.forEach(w => w.damageBonus += option.value);
+                            break;
+                        case 'attackSpeed':
+                            this.weapons.forEach(w => w.attackSpeedBonus += option.value);
+                            break;
+                        case 'moveSpeed':
+                            this.player.moveSpeedBonus += option.value;
+                            break;
+                        case 'pickupRange':
+                            this.player.pickupRangeBonus += option.value;
+                            break;
+                        case 'maxHealth':
+                            this.player.maxHealth += option.value;
+                            this.player.health += option.value;
+                            break;
+                        case 'heal':
+                            this.player.health = Math.min(this.player.maxHealth, this.player.health + option.value);
+                            break;
+                    }
+                } else if (option.category === 'weapon') {
+                    this.upgradeWeapon(option.type);
+                }
+                
+                document.getElementById('upgradePanel').style.display = 'none';
+                this.state = GameState.PLAYING;
+            }
+            
+            upgradeWeapon(weaponType) {
+                const type = weaponType.replace('weapon_', '');
+                const existing = this.weapons.find(w => w.type === type);
+                
+                if (existing) {
+                    existing.level++;
+                    if (type === 'knife') {
+                        existing.damage += existing.level >= 3 ? 15 : 10;
+                        if (existing.level >= 3) existing.shotCount = 2;
+                    } else if (type === 'orb') {
+                        existing.damage += existing.level >= 3 ? 8 : 5;
+                        if (existing.level >= 3) existing.orbCount = 4;
+                    } else if (type === 'fireball') {
+                        existing.damage += existing.level >= 3 ? 12 : 8;
+                        if (existing.level >= 3) existing.ballCount = 5;
+                    } else if (type === 'lightning') {
+                        existing.damage += existing.level >= 3 ? 20 : 15;
+                        if (existing.level >= 3) existing.targetCount = 5;
+                    }
+                } else {
+                    switch (type) {
+                        case 'orb':
+                            this.weapons.push(new OrbWeapon(this.player));
+                            break;
+                        case 'fireball':
+                            this.weapons.push(new FireballWeapon(this.player));
+                            break;
+                        case 'lightning':
+                            this.weapons.push(new LightningWeapon(this.player));
+                            break;
+                    }
+                }
+            }
+            
+            shuffleArray(array) {
+                for (let i = array.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [array[i], array[j]] = [array[j], array[i]];
+                }
+            }
+            
+            gameOver() {
+                this.state = GameState.GAMEOVER;
+                
+                document.getElementById('surviveTime').textContent = this.formatTime(this.gameTime);
+                document.getElementById('killCount').textContent = this.killCount;
+                document.getElementById('totalDamage').textContent = Math.floor(this.totalDamage);
+                document.getElementById('totalExp').textContent = Math.floor(this.totalExp);
+                document.getElementById('maxLevel').textContent = this.maxLevel;
+                
+                document.getElementById('gameOverPanel').style.display = 'block';
+            }
+            
+            formatTime(ms) {
+                const seconds = Math.floor(ms / 1000);
+                const minutes = Math.floor(seconds / 60);
+                const secs = seconds % 60;
+                return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            }
+            
+            getBulletFromPool() {
+                const inactive = this.bulletPool.find(b => !b.active);
+                if (inactive) return inactive;
+                
+                const newBullet = {
+                    active: false,
+                    x: 0, y: 0,
+                    vx: 0, vy: 0,
+                    damage: 0,
+                    pierce: 0,
+                    hitEnemies: new Set(),
+                    type: 'knife',
+                    owner: 'player',
+                    size: 6
+                };
+                this.bulletPool.push(newBullet);
+                return newBullet;
+            }
+            
+            getParticleFromPool() {
+                const inactive = this.particlePool.find(p => !p.active);
+                if (inactive) return inactive;
+                
+                const newParticle = {
+                    active: false,
+                    x: 0, y: 0,
+                    vx: 0, vy: 0,
+                    color: '#ffffff',
+                    alpha: 1,
+                    life: 1,
+                    maxLife: 1,
+                    size: 4
+                };
+                this.particlePool.push(newParticle);
+                return newParticle;
+            }
+            
+            checkCircleCollision(a, b) {
+                const dx = a.x - b.x;
+                const dy = a.y - b.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const aRadius = a.size || 10;
+                const bRadius = b.size || 10;
+                return dist < aRadius + bRadius;
+            }
+            
+            drawBackground() {
+                this.ctx.fillStyle = '#1a1a2e';
+                this.ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+                
+                this.ctx.strokeStyle = 'rgba(100, 100, 150, 0.1)';
+                this.ctx.lineWidth = 1;
+                
+                for (let x = 0; x < CANVAS_WIDTH; x += GRID_SIZE) {
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(x, 0);
+                    this.ctx.lineTo(x, CANVAS_HEIGHT);
+                    this.ctx.stroke();
+                }
+                
+                for (let y = 0; y < CANVAS_HEIGHT; y += GRID_SIZE) {
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(0, y);
+                    this.ctx.lineTo(CANVAS_WIDTH, y);
+                    this.ctx.stroke();
+                }
+                
+                const torchPositions = [
+                    { x: 30, y: 30 },
+                    { x: CANVAS_WIDTH - 30, y: 30 },
+                    { x: 30, y: CANVAS_HEIGHT - 30 },
+                    { x: CANVAS_WIDTH - 30, y: CANVAS_HEIGHT - 30 }
+                ];
+                
+                torchPositions.forEach(pos => {
+                    const gradient = this.ctx.createRadialGradient(
+                        pos.x, pos.y, 0,
+                        pos.x, pos.y, 150
+                    );
+                    gradient.addColorStop(0, 'rgba(255, 150, 50, 0.15)');
+                    gradient.addColorStop(0.5, 'rgba(255, 100, 30, 0.05)');
+                    gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    
+                    this.ctx.fillStyle = gradient;
+                    this.ctx.beginPath();
+                    this.ctx.arc(pos.x, pos.y, 150, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    this.ctx.fillStyle = '#ff6600';
+                    this.ctx.beginPath();
+                    this.ctx.arc(pos.x, pos.y, 5, 0, Math.PI * 2);
+                    this.ctx.fill();
+                });
+            }
+            
+            draw() {
+                this.expGems.forEach(gem => gem.draw(this.ctx));
+                
+                this.enemies.forEach(enemy => enemy.draw(this.ctx));
+                
+                this.weapons.forEach(weapon => weapon.draw(this.ctx));
+                
+                if (this.player) this.player.draw(this.ctx);
+                
+                this.bullets.forEach(bullet => this.drawBullet(bullet));
+                
+                this.particles.forEach(particle => this.drawParticle(particle));
+            }
+            
+            drawBullet(bullet) {
+                this.ctx.save();
+                
+                switch (bullet.type) {
+                    case 'knife':
+                        this.ctx.fillStyle = '#c0c0c0';
+                        this.ctx.translate(bullet.x, bullet.y);
+                        const angle = Math.atan2(bullet.vy, bullet.vx);
+                        this.ctx.rotate(angle);
+                        
+                        this.ctx.beginPath();
+                        this.ctx.moveTo(8, 0);
+                        this.ctx.lineTo(-6, -3);
+                        this.ctx.lineTo(-4, 0);
+                        this.ctx.lineTo(-6, 3);
+                        this.ctx.closePath();
+                        this.ctx.fill();
+                        break;
+                        
+                    case 'fireball':
+                        const fireGradient = this.ctx.createRadialGradient(
+                            bullet.x, bullet.y, 0,
+                            bullet.x, bullet.y, 10
+                        );
+                        fireGradient.addColorStop(0, '#ffff00');
+                        fireGradient.addColorStop(0.5, '#ff6600');
+                        fireGradient.addColorStop(1, '#ff0000');
+                        this.ctx.fillStyle = fireGradient;
+                        this.ctx.beginPath();
+                        this.ctx.arc(bullet.x, bullet.y, 10, 0, Math.PI * 2);
+                        this.ctx.fill();
+                        break;
+                        
+                    case 'boss_bullet':
+                        const bossGradient = this.ctx.createRadialGradient(
+                            bullet.x, bullet.y, 0,
+                            bullet.x, bullet.y, bullet.size
+                        );
+                        bossGradient.addColorStop(0, '#ff0000');
+                        bossGradient.addColorStop(0.7, '#8b0000');
+                        bossGradient.addColorStop(1, '#4a0000');
+                        this.ctx.fillStyle = bossGradient;
+                        this.ctx.beginPath();
+                        this.ctx.arc(bullet.x, bullet.y, bullet.size, 0, Math.PI * 2);
+                        this.ctx.fill();
+                        break;
+                        
+                    default:
+                        this.ctx.fillStyle = '#ffffff';
+                        this.ctx.beginPath();
+                        this.ctx.arc(bullet.x, bullet.y, 5, 0, Math.PI * 2);
+                        this.ctx.fill();
+                }
+                
+                this.ctx.restore();
+            }
+            
+            drawParticle(particle) {
+                this.ctx.save();
+                this.ctx.globalAlpha = particle.alpha;
+                this.ctx.fillStyle = particle.color;
+                this.ctx.beginPath();
+                this.ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+                this.ctx.fill();
+                this.ctx.restore();
+            }
+            
+            drawGoldenGlow() {
+                const alpha = this.goldenGlow * 0.5;
+                const radius = CANVAS_WIDTH * (1 - this.goldenGlow);
+                
+                const gradient = this.ctx.createRadialGradient(
+                    CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2, 0,
+                    CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2, radius
+                );
+                gradient.addColorStop(0, `rgba(255, 215, 0, ${alpha})`);
+                gradient.addColorStop(1, 'rgba(255, 215, 0, 0)');
+                
+                this.ctx.fillStyle = gradient;
+                this.ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            }
+            
+            drawUI() {
+                if (!this.player) return;
+                
+                this.ctx.save();
+                
+                this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                this.ctx.fillRect(20, 20, 200, 20);
+                
+                const healthPercent = this.player.health / this.player.maxHealth;
+                this.ctx.fillStyle = healthPercent > 0.3 ? '#ff4444' : '#ff0000';
+                this.ctx.fillRect(20, 20, 200 * healthPercent, 20);
+                
+                this.ctx.strokeStyle = '#ffffff';
+                this.ctx.lineWidth = 1;
+                this.ctx.strokeRect(20, 20, 200, 20);
+                
+                this.ctx.fillStyle = '#ffffff';
+                this.ctx.font = '12px Arial';
+                this.ctx.textAlign = 'center';
+                this.ctx.fillText(
+                    `${Math.floor(this.player.health)}/${this.player.maxHealth}`,
+                    120, 35
+                );
+                
+                this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                this.ctx.fillRect(20, 50, 200, 15);
+                
+                const expPercent = this.player.exp / this.player.expToNext;
+                this.ctx.fillStyle = '#4488ff';
+                this.ctx.fillRect(20, 50, 200 * expPercent, 15);
+                
+                this.ctx.strokeStyle = '#ffffff';
+                this.ctx.strokeRect(20, 50, 200, 15);
+                
+                this.ctx.textAlign = 'right';
+                this.ctx.font = '16px Arial';
+                this.ctx.fillStyle = '#ffffff';
+                
+                this.ctx.fillText(`波次 ${this.wave}`, CANVAS_WIDTH - 20, 35);
+                this.ctx.fillText(`存活 ${this.formatTime(this.gameTime)}`, CANVAS_WIDTH - 20, 58);
+                this.ctx.fillStyle = '#ffcc00';
+                this.ctx.fillText(`击杀 ${this.killCount}`, CANVAS_WIDTH - 20, 81);
+                
+                this.ctx.textAlign = 'left';
+                this.ctx.font = '12px Arial';
+                
+                let weaponX = 20;
+                const weaponY = CANVAS_HEIGHT - 40;
+                
+                this.weapons.forEach((weapon) => {
+                    this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                    this.ctx.fillRect(weaponX, weaponY, 40, 40);
+                    this.ctx.strokeStyle = '#666';
+                    this.ctx.strokeRect(weaponX, weaponY, 40, 40);
+                    
+                    this.ctx.fillStyle = weapon.color || '#ffffff';
+                    this.ctx.textAlign = 'center';
+                    this.ctx.font = '20px Arial';
+                    
+                    let icon = '?';
+                    switch (weapon.type) {
+                        case 'knife': icon = '\uD83D\uDDE1️'; break;
+                        case 'orb': icon = '\uD83D\uDD2E'; break;
+                        case 'fireball': icon = '\uD83D\uDD25'; break;
+                        case 'lightning': icon = '\u26A1'; break;
+                    }
+                    
+                    this.ctx.fillText(icon, weaponX + 20, weaponY + 28);
+                    
+                    if (weapon.level > 1) {
+                        this.ctx.fillStyle = '#ffcc00';
+                        this.ctx.font = 'bold 10px Arial';
+                        this.ctx.fillText(`Lv${weapon.level}`, weaponX + 20, weaponY + 5);
+                    }
+                    
+                    weaponX += 45;
+                });
+                
+                this.ctx.restore();
+            }
+        }
+
+        class Player {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.size = 15;
+                
+                this.maxHealth = 100;
+                this.health = 100;
+                this.baseSpeed = 3;
+                this.moveSpeedBonus = 0;
+                this.pickupRangeBonus = 0;
+                
+                this.level = 1;
+                this.exp = 0;
+                this.expToNext = 50;
+            }
+            
+            get speed() {
+                return this.baseSpeed * (1 + this.moveSpeedBonus);
+            }
+            
+            update(keys, deltaTime) {
+                const dt = deltaTime / 16;
+                
+                let dx = 0, dy = 0;
+                if (keys['w'] || keys['arrowup']) dy -= 1;
+                if (keys['s'] || keys['arrowdown']) dy += 1;
+                if (keys['a'] || keys['arrowleft']) dx -= 1;
+                if (keys['d'] || keys['arrowright']) dx += 1;
+                
+                if (dx !== 0 && dy !== 0) {
+                    const factor = 1 / Math.sqrt(2);
+                    dx *= factor;
+                    dy *= factor;
+                }
+                
+                this.x += dx * this.speed * dt;
+                this.y += dy * this.speed * dt;
+                
+                this.x = Math.max(this.size, Math.min(CANVAS_WIDTH - this.size, this.x));
+                this.y = Math.max(this.size, Math.min(CANVAS_HEIGHT - this.size, this.y));
+            }
+            
+            takeDamage(amount) {
+                this.health -= amount;
+                if (this.health < 0) this.health = 0;
+            }
+            
+            addExp(amount) {
+                this.exp += amount;
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                
+                const gradient = ctx.createRadialGradient(
+                    this.x - 3, this.y - 3, 0,
+                    this.x, this.y, this.size
+                );
+                gradient.addColorStop(0, '#66aaff');
+                gradient.addColorStop(1, '#3366cc');
+                
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.strokeStyle = '#88ccff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                const barWidth = 30;
+                const barHeight = 4;
+                const barY = this.y - this.size - 12;
+                
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.fillRect(this.x - barWidth / 2, barY, barWidth, barHeight);
+                
+                const healthPercent = this.health / this.maxHealth;
+                ctx.fillStyle = '#00ff00';
+                ctx.fillRect(this.x - barWidth / 2, barY, barWidth * healthPercent, barHeight);
+                
+                ctx.fillStyle = '#ffff00';
+                ctx.font = 'bold 10px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(`Lv.${this.level}`, this.x, barY - 3);
+                
+                ctx.restore();
+            }
+        }
+
+        class Enemy {
+            constructor(x, y, config, type) {
+                this.x = x;
+                this.y = y;
+                this.config = config;
+                this.type = type;
+                
+                this.speed = config.speed;
+                this.maxHealth = config.health;
+                this.health = config.health;
+                this.color = config.color;
+                this.size = config.size;
+                this.scale = config.scale || 1;
+                this.wobble = config.wobble || false;
+                
+                this.isElite = false;
+                this.isBoss = false;
+                
+                this.flashTimer = 0;
+                this.isFlashing = false;
+                
+                this.wobbleTimer = Math.random() * Math.PI * 2;
+                this.wobbleSpeed = 0.1;
+            }
+            
+            update(player, deltaTime) {
+                const dt = deltaTime / 16;
+                
+                let dx = player.x - this.x;
+                let dy = player.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist > 0) {
+                    dx /= dist;
+                    dy /= dist;
+                    
+                    if (this.wobble) {
+                        this.wobbleTimer += this.wobbleSpeed * dt;
+                        const wobbleAmount = Math.sin(this.wobbleTimer) * 0.5;
+                        const perpX = -dy;
+                        const perpY = dx;
+                        dx += perpX * wobbleAmount;
+                        dy += perpY * wobbleAmount;
+                        
+                        const newDist = Math.sqrt(dx * dx + dy * dy);
+                        if (newDist > 0) {
+                            dx /= newDist;
+                            dy /= newDist;
+                        }
+                    }
+                    
+                    this.x += dx * this.speed * dt;
+                    this.y += dy * this.speed * dt;
+                }
+                
+                if (this.isFlashing) {
+                    this.flashTimer -= deltaTime;
+                    if (this.flashTimer <= 0) {
+                        this.isFlashing = false;
+                    }
+                }
+            }
+            
+            takeDamage(amount) {
+                this.health -= amount;
+                this.isFlashing = true;
+                this.flashTimer = 100;
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                
+                const drawColor = this.isFlashing ? '#ffffff' : this.color;
+                
+                ctx.fillStyle = drawColor;
+                
+                if (this.type === 'bat') {
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y - this.size);
+                    ctx.lineTo(this.x + this.size, this.y);
+                    ctx.lineTo(this.x, this.y + this.size);
+                    ctx.lineTo(this.x - this.size, this.y);
+                    ctx.closePath();
+                    ctx.fill();
+                } else if (this.type === 'golem' || this.isElite || this.isBoss) {
+                    const s = this.size * this.scale;
+                    ctx.beginPath();
+                    ctx.roundRect(this.x - s, this.y - s, s * 2, s * 2, 8);
+                    ctx.fill();
+                    
+                    if (this.isBoss) {
+                        ctx.strokeStyle = '#ff0000';
+                        ctx.lineWidth = 3;
+                        ctx.stroke();
+                        
+                        const barWidth = 80;
+                        const barHeight = 8;
+                        const barY = this.y - s - 20;
+                        
+                        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                        ctx.fillRect(this.x - barWidth / 2, barY, barWidth, barHeight);
+                        
+                        const healthPercent = this.health / this.maxHealth;
+                        ctx.fillStyle = '#ff0000';
+                        ctx.fillRect(this.x - barWidth / 2, barY, barWidth * healthPercent, barHeight);
+                        
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 1;
+                        ctx.strokeRect(this.x - barWidth / 2, barY, barWidth, barHeight);
+                        
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = 'bold 10px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('骷髅王', this.x, barY - 5);
+                    }
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.fillStyle = '#1a1a2e';
+                    ctx.beginPath();
+                    ctx.arc(this.x - 5, this.y - 3, 3, 0, Math.PI * 2);
+                    ctx.arc(this.x + 5, this.y - 3, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                ctx.restore();
+            }
+        }
+
+        class ExpGem {
+            constructor(x, y, value) {
+                this.x = x;
+                this.y = y;
+                this.value = value;
+                this.size = 6;
+                this.pulseTimer = Math.random() * Math.PI * 2;
+            }
+            
+            update(deltaTime) {
+                this.pulseTimer += deltaTime / 200;
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                
+                const pulse = 1 + Math.sin(this.pulseTimer) * 0.2;
+                const currentSize = this.size * pulse;
+                
+                const gradient = ctx.createRadialGradient(
+                    this.x, this.y, 0,
+                    this.x, this.y, currentSize * 2
+                );
+                gradient.addColorStop(0, 'rgba(68, 136, 255, 0.5)');
+                gradient.addColorStop(1, 'rgba(68, 136, 255, 0)');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, currentSize * 2, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#4488ff';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, currentSize, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+                ctx.beginPath();
+                ctx.arc(this.x - 2, this.y - 2, currentSize * 0.4, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.restore();
+            }
+        }
+
+        class Weapon {
+            constructor(player, type) {
+                this.player = player;
+                this.type = type;
+                this.level = 1;
+                this.damage = 0;
+                this.damageBonus = 0;
+                this.attackSpeedBonus = 0;
+                this.cooldown = 0;
+                this.color = '#ffffff';
+            }
+            
+            get totalDamage() {
+                return this.damage + this.damageBonus;
+            }
+            
+            update(deltaTime, enemies, game) {
+            }
+            
+            draw(ctx) {
+            }
+        }
+
+        class KnifeWeapon extends Weapon {
+            constructor(player) {
+                super(player, 'knife');
+                this.damage = 10;
+                this.baseCooldown = 800;
+                this.cooldown = 0;
+                this.shotCount = 1;
+                this.color = '#c0c0c0';
+            }
+            
+            get currentCooldown() {
+                return this.baseCooldown * (1 - this.attackSpeedBonus);
+            }
+            
+            update(deltaTime, enemies, game) {
+                this.cooldown -= deltaTime;
+                
+                if (this.cooldown <= 0 && enemies.length > 0) {
+                    let nearest = null;
+                    let nearestDist = Infinity;
+                    
+                    enemies.forEach(enemy => {
+                        const dx = enemy.x - this.player.x;
+                        const dy = enemy.y - this.player.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        
+                        if (dist < nearestDist) {
+                            nearestDist = dist;
+                            nearest = enemy;
+                        }
+                    });
+                    
+                    if (nearest) {
+                        const angle = Math.atan2(nearest.y - this.player.y, nearest.x - this.player.x);
+                        const speed = 8;
+                        
+                        for (let i = 0; i < this.shotCount; i++) {
+                            const bulletAngle = angle + (i - (this.shotCount - 1) / 2) * 0.15;
+                            
+                            const bullet = game.getBulletFromPool();
+                            bullet.active = true;
+                            bullet.x = this.player.x;
+                            bullet.y = this.player.y;
+                            bullet.vx = Math.cos(bulletAngle) * speed;
+                            bullet.vy = Math.sin(bulletAngle) * speed;
+                            bullet.damage = this.totalDamage;
+                            bullet.pierce = 1;
+                            bullet.hitEnemies.clear();
+                            bullet.type = 'knife';
+                            bullet.owner = 'player';
+                            bullet.size = 6;
+                            
+                            game.bullets.push(bullet);
+                        }
+                        
+                        this.cooldown = this.currentCooldown;
+                    }
+                }
+            }
+        }
+
+        class OrbWeapon extends Weapon {
+            constructor(player) {
+                super(player, 'orb');
+                this.damage = 5;
+                this.orbCount = 2;
+                this.orbRadius = 50;
+                this.orbSpeed = 0.03;
+                this.angle = 0;
+                this.color = '#ff00ff';
+                this.damageTimer = 0;
+                this.damageInterval = 500;
+            }
+            
+            update(deltaTime, enemies, game) {
+                this.angle += this.orbSpeed;
+                this.damageTimer -= deltaTime;
+                
+                if (this.damageTimer <= 0) {
+                    const orbPositions = this.getOrbPositions();
+                    
+                    orbPositions.forEach(pos => {
+                        enemies.forEach(enemy => {
+                            const dx = pos.x - enemy.x;
+                            const dy = pos.y - enemy.y;
+                            const dist = Math.sqrt(dx * dx + dy * dy);
+                            
+                            if (dist < 15 + enemy.size) {
+                                enemy.takeDamage(this.totalDamage);
+                                game.totalDamage += this.totalDamage;
+                            }
+                        });
+                    });
+                    
+                    this.damageTimer = this.damageInterval;
+                }
+            }
+            
+            getOrbPositions() {
+                const positions = [];
+                const angleStep = (Math.PI * 2) / this.orbCount;
+                
+                for (let i = 0; i < this.orbCount; i++) {
+                    const orbAngle = this.angle + i * angleStep;
+                    positions.push({
+                        x: this.player.x + Math.cos(orbAngle) * this.orbRadius,
+                        y: this.player.y + Math.sin(orbAngle) * this.orbRadius
+                    });
+                }
+                
+                return positions;
+            }
+            
+            draw(ctx) {
+                const positions = this.getOrbPositions();
+                
+                positions.forEach(pos => {
+                    ctx.save();
+                    
+                    const gradient = ctx.createRadialGradient(
+                        pos.x, pos.y, 0,
+                        pos.x, pos.y, 12
+                    );
+                    gradient.addColorStop(0, '#ffffff');
+                    gradient.addColorStop(0.3, '#ff00ff');
+                    gradient.addColorStop(1, '#8800aa');
+                    
+                    ctx.fillStyle = gradient;
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, 12, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.globalAlpha = 0.3;
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, 18, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.restore();
+                });
+            }
+        }
+
+        class FireballWeapon extends Weapon {
+            constructor(player) {
+                super(player, 'fireball');
+                this.damage = 15;
+                this.baseCooldown = 1500;
+                this.cooldown = 0;
+                this.ballCount = 3;
+                this.spreadAngle = Math.PI / 4;
+                this.color = '#ff6600';
+            }
+            
+            get currentCooldown() {
+                return this.baseCooldown * (1 - this.attackSpeedBonus);
+            }
+            
+            update(deltaTime, enemies, game) {
+                this.cooldown -= deltaTime;
+                
+                if (this.cooldown <= 0 && enemies.length > 0) {
+                    let nearest = null;
+                    let nearestDist = Infinity;
+                    
+                    enemies.forEach(enemy => {
+                        const dx = enemy.x - this.player.x;
+                        const dy = enemy.y - this.player.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        
+                        if (dist < nearestDist) {
+                            nearestDist = dist;
+                            nearest = enemy;
+                        }
+                    });
+                    
+                    if (nearest) {
+                        const baseAngle = Math.atan2(nearest.y - this.player.y, nearest.x - this.player.x);
+                        const speed = 6;
+                        
+                        for (let i = 0; i < this.ballCount; i++) {
+                            const offsetAngle = (i - (this.ballCount - 1) / 2) * (this.spreadAngle / (this.ballCount - 1 || 1));
+                            const bulletAngle = baseAngle + offsetAngle;
+                            
+                            const bullet = game.getBulletFromPool();
+                            bullet.active = true;
+                            bullet.x = this.player.x;
+                            bullet.y = this.player.y;
+                            bullet.vx = Math.cos(bulletAngle) * speed;
+                            bullet.vy = Math.sin(bulletAngle) * speed;
+                            bullet.damage = this.totalDamage;
+                            bullet.pierce = 1;
+                            bullet.hitEnemies.clear();
+                            bullet.type = 'fireball';
+                            bullet.owner = 'player';
+                            bullet.size = 10;
+                            
+                            game.bullets.push(bullet);
+                        }
+                        
+                        this.cooldown = this.currentCooldown;
+                    }
+                }
+            }
+        }
+
+        class LightningWeapon extends Weapon {
+            constructor(player) {
+                super(player, 'lightning');
+                this.damage = 15;
+                this.baseCooldown = 2000;
+                this.cooldown = 0;
+                this.targetCount = 3;
+                this.color = '#ffff00';
+                this.lightningEffects = [];
+            }
+            
+            get currentCooldown() {
+                return this.baseCooldown * (1 - this.attackSpeedBonus);
+            }
+            
+            update(deltaTime, enemies, game) {
+                this.cooldown -= deltaTime;
+                
+                this.lightningEffects = this.lightningEffects.filter(effect => {
+                    effect.life -= deltaTime;
+                    return effect.life > 0;
+                });
+                
+                if (this.cooldown <= 0 && enemies.length > 0) {
+                    const sortedEnemies = [...enemies].sort((a, b) => {
+                        const distA = Math.sqrt(Math.pow(a.x - this.player.x, 2) + Math.pow(a.y - this.player.y, 2));
+                        const distB = Math.sqrt(Math.pow(b.x - this.player.x, 2) + Math.pow(b.y - this.player.y, 2));
+                        return distA - distB;
+                    });
+                    
+                    const targets = sortedEnemies.slice(0, this.targetCount);
+                    
+                    if (targets.length > 0) {
+                        let prevPos = { x: this.player.x, y: this.player.y };
+                        
+                        targets.forEach(target => {
+                            this.lightningEffects.push({
+                                from: { ...prevPos },
+                                to: { x: target.x, y: target.y },
+                                life: 200
+                            });
+                            
+                            target.takeDamage(this.totalDamage);
+                            game.totalDamage += this.totalDamage;
+                            
+                            prevPos = { x: target.x, y: target.y };
+                        });
+                        
+                        this.cooldown = this.currentCooldown;
+                    }
+                }
+            }
+            
+            draw(ctx) {
+                this.lightningEffects.forEach(effect => {
+                    ctx.save();
+                    ctx.strokeStyle = `rgba(255, 255, 0, ${effect.life / 200})`;
+                    ctx.lineWidth = 3;
+                    ctx.shadowColor = '#ffff00';
+                    ctx.shadowBlur = 10;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(effect.from.x, effect.from.y);
+                    
+                    const segments = 5;
+                    const dx = (effect.to.x - effect.from.x) / segments;
+                    const dy = (effect.to.y - effect.from.y) / segments;
+                    
+                    for (let i = 1; i < segments; i++) {
+                        const x = effect.from.x + dx * i + (Math.random() - 0.5) * 20;
+                        const y = effect.from.y + dy * i + (Math.random() - 0.5) * 20;
+                        ctx.lineTo(x, y);
+                    }
+                    
+                    ctx.lineTo(effect.to.x, effect.to.y);
+                    ctx.stroke();
+                    
+                    ctx.restore();
+                });
+            }
+        }
+
+        let game;
+        window.onload = function() {
+            game = new Game();
+        };
+    </script>
+</body>
+</html>
