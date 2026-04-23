@@ -294,6 +294,21 @@
         const CANVAS_HEIGHT = 640;
         const GRID_SIZE = 40;
 
+        // 调试模式开关：默认关闭（生产环境）
+        // 启用调试：在 URL 后添加 ?debug=1 或 ?debug=true
+        const DEBUG_MODE = (function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const debugParam = urlParams.get('debug');
+            return debugParam === '1' || debugParam === 'true';
+        })();
+
+        // 调试日志封装函数：仅在 DEBUG_MODE 为 true 时输出
+        function debugLog(...args) {
+            if (DEBUG_MODE) {
+                console.log('[DEBUG]', ...args);
+            }
+        }
+
         // 游戏状态枚举
         const GameState = {
             MENU: 'menu',
@@ -399,8 +414,8 @@
                 document.getElementById('restartBtn').addEventListener('click', () => this.restart());
                 document.getElementById('gameOverMenuBtn').addEventListener('click', () => this.backToMenu());
                 
-                // 【启动自检】游戏初始化完成日志
-                console.log('Game initialized: Canvas 960x640, state=MENU, requestAnimationFrame starting...');
+                // 【启动自检】游戏初始化完成日志（仅调试模式输出）
+                debugLog('Game initialized: Canvas 960x640, state=MENU, requestAnimationFrame starting...');
                 
                 requestAnimationFrame((t) => this.gameLoop(t));
             }
@@ -438,8 +453,8 @@
                 document.getElementById('startScreen').style.display = 'none';
                 this.reset();
                 this.state = GameState.PLAYING;
-                // 【启动自检】游戏开始日志：打印玩家位置和波次系统状态
-                console.log(`Game started: player at (${this.player.x},${this.player.y}), wave ${this.wave} ready, weapons: ${this.weapons.length}`);
+                // 【启动自检】游戏开始日志：打印玩家位置和波次系统状态（仅调试模式输出）
+                debugLog(`Game started: player at (${this.player.x},${this.player.y}), wave ${this.wave} ready, weapons: ${this.weapons.length}`);
             }
             
             reset() {
