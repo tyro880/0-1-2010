@@ -330,6 +330,7 @@
                 // 游戏时间和波次
                 this.gameTime = 0;
                 this.lastTime = 0;
+                this.isFirstFrame = true; // 标记是否是第一帧，用于处理deltaTime初始化问题
                 this.wave = 1;
                 this.waveTimer = 0;
                 this.WAVE_DURATION = 45000; // 每波持续45秒
@@ -398,6 +399,9 @@
                 document.getElementById('restartBtn').addEventListener('click', () => this.restart());
                 document.getElementById('gameOverMenuBtn').addEventListener('click', () => this.backToMenu());
                 
+                // 【启动自检】游戏初始化完成日志
+                console.log('Game initialized: Canvas 960x640, state=MENU, requestAnimationFrame starting...');
+                
                 requestAnimationFrame((t) => this.gameLoop(t));
             }
             
@@ -434,9 +438,15 @@
                 document.getElementById('startScreen').style.display = 'none';
                 this.reset();
                 this.state = GameState.PLAYING;
+                // 【启动自检】游戏开始日志：打印玩家位置和波次系统状态
+                console.log(`Game started: player at (${this.player.x},${this.player.y}), wave ${this.wave} ready, weapons: ${this.weapons.length}`);
             }
             
             reset() {
+                // 【修复】重置第一帧标记和时间，确保重新开始时 deltaTime 正确
+                this.isFirstFrame = true;
+                this.lastTime = 0;
+                
                 this.gameTime = 0;
                 this.wave = 1;
                 this.waveTimer = 0;
@@ -446,6 +456,9 @@
                 this.maxLevel = 1;
                 this.screenShake = 0;
                 this.goldenGlow = 0;
+                
+                // 【修复】重置模态遮罩层和所有面板
+                document.getElementById('modalOverlay').style.display = 'none';
                 
                 this.enemies = [];
                 this.bullets = [];
@@ -470,35 +483,59 @@
             }
             
             gameLoop(currentTime) {
+                // 【修复】第一帧 deltaTime 异常处理：跳过 update，只渲染背景
+                if (this.isFirstFrame) {
+                    this.isFirstFrame = false;
+                    this.lastTime = currentTime;
+                    this.ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+                    this.drawBackground();
+                    requestAnimationFrame((t) => this.gameLoop(t));
+                    return;
+                }
+                
                 const deltaTime = currentTime - this.lastTime;
                 this.lastTime = currentTime;
                 
+                // 【修复】确保 deltaTime 不会异常大（防止用户切出浏览器后再切回）
+                const safeDeltaTime = Math.min(deltaTime, 100);
+                
                 this.ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
                 
+                // 【修复】使用 try-finally 确保 save/restore 成对调用，防止 Canvas 状态混乱
                 this.ctx.save();
                 
-                if (this.screenShake > 0) {
-                    const offsetX = (Math.random() - 0.5) * this.screenShake * 2;
-                    const offsetY = (Math.random() - 0.5) * this.screenShake * 2;
-                    this.ctx.translate(offsetX, offsetY);
+                try {
+                    if (this.screenShake > 0) {
+                        const offsetX = (Math.random() - 0.5) * this.screenShake * 2;
+                        const offsetY = (Math.random() - 0.5) * this.screenShake * 2;
+                        this.ctx.translate(offsetX, offsetY);
+                    }
+                    
+                    this.drawBackground();
+                    
+                    if (this.state === GameState.PLAYING) {
+                        this.update(safeDeltaTime);
+                    }
+                    
+                    this.draw();
+                } catch (e) {
+                    // 【修复】捕获并记录渲染/更新错误，防止游戏循环中断
+                    console.error('Game loop error:', e);
+                } finally {
+                    // 【修复】确保 restore 总是被调用
+                    this.ctx.restore();
                 }
                 
-                this.drawBackground();
-                
-                if (this.state === GameState.PLAYING) {
-                    this.update(deltaTime);
-                }
-                
-                this.draw();
-                
-                this.ctx.restore();
-                
-                if (this.goldenGlow > 0) {
-                    this.drawGoldenGlow();
-                }
-                
-                if (this.state !== GameState.MENU) {
-                    this.drawUI();
+                try {
+                    if (this.goldenGlow > 0) {
+                        this.drawGoldenGlow();
+                    }
+                    
+                    if (this.state !== GameState.MENU) {
+                        this.drawUI();
+                    }
+                } catch (e) {
+                    console.error('UI render error:', e);
                 }
                 
                 requestAnimationFrame((t) => this.gameLoop(t));
