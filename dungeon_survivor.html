@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>地牢幸存者</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #0f0f1a; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            min-height: 100vh;
+            font-family: 'Microsoft YaHei', sans-serif;
+            overflow: hidden;
+        }
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 0 50px rgba(138, 43, 226, 0.3);
+        }
+        #gameCanvas {
+            display: block;
+            background: #1a1a2e;
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #startScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(15, 15, 26, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            pointer-events: auto;
+            z-index: 100;
+        }
+        #startScreen h1 {
+            color: #8a2be2;
+            font-size: 48px;
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px rgba(138, 43, 226, 0.5);
+        }
+        #startScreen p {
+            color: #aaa;
+            font-size: 18px;
+            margin-bottom: 40px;
+        }
+        #startBtn {
+            padding: 15px 60px;
+            font-size: 22px;
+            background: linear-gradient(135deg, #8a2be2, #6a0dad);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        #startBtn:hover {
+            background: linear-gradient(135deg, #9932cc, #7b1cbe);
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="960" height="640"></canvas>
+        <div id="ui">
+            <div id="startScreen">
+                <h1>地牢幸存者</h1>
+                <p>使用 WASD 移动，自动攻击敌人</p>
+                <button id="startBtn">开始游戏</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 【自检日志 1】DOM 加载检测
+        console.log('① DOM loaded - 开始初始化游戏');
+        
+        // 游戏配置
+        const CANVAS_WIDTH = 960;
+        const CANVAS_HEIGHT = 640;
+        
+        // 游戏状态
+        let gameState = 'MENU'; // MENU, PLAYING, GAMEOVER
+        
+        // 游戏对象
+        let player = null;
+        let enemies = [];
+        let bullets = [];
+        
+        // 输入状态
+        const keys = {};
+        
+        // Canvas 上下文
+        let canvas = null;
+        let ctx = null;
+        
+        // 游戏循环变量
+        let lastTime = 0;
+        let frameCount = 0;
+        let isRunning = false;
+        
+        // 波次系统
+        let wave = 1;
+        let enemySpawnTimer = 0;
+        let enemySpawnInterval = 3000; // 3秒
+        let maxEnemies = 8;
+        
+        // 游戏时间
+        let gameTime = 0;
+        
+        // ============================================================
+        // 简化版 Player 类
+        class SimplePlayer {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.size = 12; // 蓝色实心圆半径
+                this.speed = 3;
+                this.color = '#3366cc'; // 蓝色
+                this.attackCooldown = 0;
+                this.attackInterval = 800; // 0.8秒攻击一次
+                this.health = 100;
+                this.maxHealth = 100;
+            }
+            
+            update(deltaTime) {
+                // 移动逻辑
+                let dx = 0, dy = 0;
+                if (keys['w'] || keys['arrowup']) dy -= 1;
+                if (keys['s'] || keys['arrowdown']) dy += 1;
+                if (keys['a'] || keys['arrowleft']) dx -= 1;
+                if (keys['d'] || keys['arrowright']) dx += 1;
+                
+                // 对角移动归一化
+                if (dx !== 0 && dy !== 0) {
+                    const factor = 1 / Math.sqrt(2);
+                    dx *= factor;
+                    dy *= factor;
+                }
+                
+                this.x += dx * this.speed;
+                this.y += dy * this.speed;
+                
+                // 边界限制
+                this.x = Math.max(this.size, Math.min(CANVAS_WIDTH - this.size, this.x));
+                this.y = Math.max(this.size, Math.min(CANVAS_HEIGHT - this.size, this.y));
+                
+                // 攻击冷却
+                this.attackCooldown -= deltaTime;
+                if (this.attackCooldown <= 0 && enemies.length > 0) {
+                    this.attack();
+                    this.attackCooldown = this.attackInterval;
+                }
+            }
+            
+            attack() {
+                // 找最近的敌人
+                let nearest = null;
+                let nearestDist = Infinity;
+                
+                for (let i = 0; i < enemies.length; i++) {
+                    const enemy = enemies[i];
+                    const dx = enemy.x - this.x;
+                    const dy = enemy.y - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < nearestDist) {
+                        nearestDist = dist;
+                        nearest = enemy;
+                    }
+                }
+                
+                if (nearest) {
+                    // 发射子弹
+                    const angle = Math.atan2(nearest.y - this.y, nearest.x - this.x);
+                    const speed = 8;
+                    
+                    bullets.push({
+                        x: this.x,
+                        y: this.y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        size: 4, // 4x4 小方块
+                        color: '#ffff00', // 黄色
+                        damage: 10,
+                        active: true
+                    });
+                    
+                    console.log('⑧ 子弹已发射');
+                }
+            }
+            
+            draw(ctx) {
+                // 蓝色实心圆
+                ctx.save();
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // 边框
+                ctx.strokeStyle = '#66aaff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+        
+        // ============================================================
+        // 简化版 Enemy 类
+        class SimpleEnemy {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.size = 10; // 白色实心圆半径
+                this.speed = 1.5;
+                this.color = '#ffffff'; // 白色
+                this.health = 30;
+                this.maxHealth = 30;
+            }
+            
+            update(deltaTime) {
+                if (!player) return;
+                
+                // 向玩家移动
+                const dx = player.x - this.x;
+                const dy = player.y - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist > 0) {
+                    const nx = dx / dist;
+                    const ny = dy / dist;
+                    this.x += nx * this.speed;
+                    this.y += ny * this.speed;
+                }
+            }
+            
+            draw(ctx) {
+                // 白色实心圆
+                ctx.save();
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // 边框
+                ctx.strokeStyle = '#cccccc';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+        
+        // ============================================================
+        // 初始化函数
+        function init() {
+            console.log('正在初始化游戏...');
+            
+            // 获取 Canvas
+            canvas = document.getElementById('gameCanvas');
+            if (!canvas) {
+                console.error('❌ 错误：找不到 canvas 元素！');
+                return;
+            }
+            console.log('Canvas 元素已找到');
+            
+            // 获取 2D 上下文
+            ctx = canvas.getContext('2d');
+            if (!ctx) {
+                console.error('❌ 错误：无法获取 2D 上下文！');
+                return;
+            }
+            console.log('② Canvas context: 2d - 绘图上下文已就绪');
+            
+            // 键盘事件
+            document.addEventListener('keydown', (e) => {
+                keys[e.key.toLowerCase()] = true;
+                console.log('按键按下:', e.key.toLowerCase());
+            });
+            document.addEventListener('keyup', (e) => {
+                keys[e.key.toLowerCase()] = false;
+            });
+            console.log('键盘事件监听器已绑定');
+            
+            // 开始按钮事件
+            const startBtn = document.getElementById('startBtn');
+            if (startBtn) {
+                startBtn.addEventListener('click', startGame);
+                console.log('开始按钮事件已绑定');
+            } else {
+                console.error('❌ 错误：找不到 startBtn 元素！');
+            }
+            
+            // 【自检日志 3】菜单已渲染
+            console.log('③ Menu rendered - 开始菜单已显示');
+            
+            // 【自检日志 4】游戏状态
+            console.log('④ Game state: MENU - 等待玩家点击开始');
+            
+            // 启动游戏循环（即使在菜单状态也跑，用来画保底背景）
+            isRunning = true;
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+            console.log('游戏循环已启动，requestAnimationFrame 正在运行');
+        }
+        
+        // ============================================================
+        // 开始游戏
+        function startGame() {
+            console.log('========== 点击开始游戏 ==========');
+            console.log('⑤ Start clicked - 开始游戏按钮已点击');
+            
+            // 隐藏开始菜单
+            const startScreen = document.getElementById('startScreen');
+            if (startScreen) {
+                startScreen.style.display = 'none';
+                console.log('开始菜单已隐藏');
+            }
+            
+            // 【状态机强制切换】
+            gameState = 'PLAYING';
+            console.log('游戏状态已切换为 PLAYING');
+            
+            // 初始化游戏对象
+            enemies = [];
+            bullets = [];
+            wave = 1;
+            enemySpawnTimer = 0;
+            enemySpawnInterval = 3000;
+            maxEnemies = 8;
+            gameTime = 0;
+            
+            // 创建玩家
+            player = new SimplePlayer(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+            console.log(`⑥ Player spawned at (${player.x},${player.y}) - 玩家已生成`);
+            
+            // 波次系统初始化
+            console.log('⑦ Wave system initialized - 波次系统已就绪');
+            
+            // 立即生成第一个敌人
+            spawnEnemy();
+        }
+        
+        // ============================================================
+        // 生成敌人
+        function spawnEnemy() {
+            // 从屏幕四个边随机生成
+            let x, y;
+            const side = Math.floor(Math.random() * 4);
+            
+            switch (side) {
+                case 0: x = Math.random() * CANVAS_WIDTH; y = -20; break;
+                case 1: x = Math.random() * CANVAS_WIDTH; y = CANVAS_HEIGHT + 20; break;
+                case 2: x = -20; y = Math.random() * CANVAS_HEIGHT; break;
+                case 3: x = CANVAS_WIDTH + 20; y = Math.random() * CANVAS_HEIGHT; break;
+            }
+            
+            enemies.push(new SimpleEnemy(x, y));
+            console.log(`⑧ First enemy spawned at (${x.toFixed(0)},${y.toFixed(0)}) - 第${enemies.length}个敌人已生成`);
+        }
+        
+        // ============================================================
+        // 游戏循环 - 核心绘制逻辑
+        function gameLoop(currentTime) {
+            // 如果游戏循环没启动，就停止
+            if (!isRunning) return;
+            
+            // 计算 deltaTime
+            const deltaTime = Math.min(currentTime - lastTime, 100); // 限制最大 deltaTime
+            lastTime = currentTime;
+            
+            // 帧计数
+            frameCount++;
+            
+            // 【绘制保底机制 1】绝对不会失败的背景绘制
+            try {
+                // 整画布填充 #1a1a2e（暗紫色）
+                ctx.fillStyle = '#1a1a2e';
+                ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+                
+                // 中央画一个白色小圆点（半径 5px），证明循环在跑
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2, 5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // 每 60 帧打印一次，证明循环在跑
+                if (frameCount % 60 === 0) {
+                    console.log(`【保底机制】游戏循环正常运行 - 第${frameCount}帧，状态:${gameState}，敌人数量:${enemies.length}`);
+                }
+            } catch (e) {
+                console.error('❌ 保底背景绘制失败:', e);
+            }
+            
+            // 如果是 PLAYING 状态，执行游戏逻辑
+            if (gameState === 'PLAYING') {
+                try {
+                    updateGame(deltaTime);
+                } catch (e) {
+                    console.error('❌ 游戏逻辑更新失败:', e);
+                }
+                
+                try {
+                    drawGame();
+                } catch (e) {
+                    console.error('❌ 游戏绘制失败:', e);
+                }
+            }
+            
+            // 继续下一帧
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // ============================================================
+        // 更新游戏逻辑
+        function updateGame(deltaTime) {
+            if (!player) return;
+            
+            // 更新游戏时间
+            gameTime += deltaTime;
+            
+            // 波次系统：生成敌人
+            enemySpawnTimer += deltaTime;
+            
+            // 检查敌人上限
+            if (enemies.length < maxEnemies) {
+                // 检查生成间隔
+                if (enemySpawnTimer >= enemySpawnInterval) {
+                    enemySpawnTimer = 0;
+                    spawnEnemy();
+                }
+            }
+            
+            // 更新玩家
+            player.update(deltaTime);
+            
+            // 更新敌人
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                const enemy = enemies[i];
+                enemy.update(deltaTime);
+                
+                // 检测敌人和玩家碰撞
+                const dx = enemy.x - player.x;
+                const dy = enemy.y - player.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                if (dist < enemy.size + player.size) {
+                    // 敌人碰到玩家
+                    player.health -= 10 * deltaTime / 1000;
+                    
+                    // 如果玩家死亡
+                    if (player.health <= 0) {
+                        gameState = 'GAMEOVER';
+                        console.log('游戏结束！');
+                    }
+                }
+            }
+            
+            // 更新子弹
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const bullet = bullets[i];
+                if (!bullet.active) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+                
+                bullet.x += bullet.vx * deltaTime / 16;
+                bullet.y += bullet.vy * deltaTime / 16;
+                
+                // 检查子弹是否出界
+                if (bullet.x < -50 || bullet.x > CANVAS_WIDTH + 50 ||
+                    bullet.y < -50 || bullet.y > CANVAS_HEIGHT + 50) {
+                    bullet.active = false;
+                    bullets.splice(i, 1);
+                    continue;
+                }
+                
+                // 检查子弹和敌人碰撞
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    const enemy = enemies[j];
+                    const dx = bullet.x - enemy.x;
+                    const dy = bullet.y - enemy.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < bullet.size + enemy.size) {
+                        // 子弹击中敌人
+                        enemy.health -= bullet.damage;
+                        bullet.active = false;
+                        bullets.splice(i, 1);
+                        
+                        // 如果敌人死亡
+                        if (enemy.health <= 0) {
+                            enemies.splice(j, 1);
+                            console.log('敌人已消灭！');
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        
+        // ============================================================
+        // 绘制游戏
+        function drawGame() {
+            if (!player) return;
+            
+            // 画网格背景（在保底背景之上）
+            ctx.save();
+            ctx.strokeStyle = 'rgba(100, 100, 150, 0.1)';
+            ctx.lineWidth = 1;
+            
+            const GRID_SIZE = 40;
+            for (let x = 0; x < CANVAS_WIDTH; x += GRID_SIZE) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, CANVAS_HEIGHT);
+                ctx.stroke();
+            }
+            for (let y = 0; y < CANVAS_HEIGHT; y += GRID_SIZE) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(CANVAS_WIDTH, y);
+                ctx.stroke();
+            }
+            ctx.restore();
+            
+            // 画敌人（白色实心圆）
+            for (let i = 0; i < enemies.length; i++) {
+                enemies[i].draw(ctx);
+            }
+            
+            // 画玩家（蓝色实心圆）
+            player.draw(ctx);
+            
+            // 画子弹（黄色小方块 4x4）
+            for (let i = 0; i < bullets.length; i++) {
+                const bullet = bullets[i];
+                if (!bullet.active) continue;
+                
+                ctx.save();
+                ctx.fillStyle = bullet.color;
+                ctx.fillRect(
+                    bullet.x - bullet.size / 2,
+                    bullet.y - bullet.size / 2,
+                    bullet.size,
+                    bullet.size
+                );
+                ctx.restore();
+            }
+            
+            // 画简单 UI
+            ctx.save();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '16px Arial';
+            ctx.textAlign = 'left';
+            ctx.fillText(`波次: ${wave}`, 20, 30);
+            ctx.fillText(`敌人: ${enemies.length}`, 20, 55);
+            ctx.fillText(`子弹: ${bullets.length}`, 20, 80);
+            
+            // 血条
+            if (player) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.fillRect(20, 100, 200, 20);
+                
+                const healthPercent = player.health / player.maxHealth;
+                ctx.fillStyle = healthPercent > 0.3 ? '#ff4444' : '#ff0000';
+                ctx.fillRect(20, 100, 200 * healthPercent, 20);
+                
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(20, 100, 200, 20);
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.textAlign = 'center';
+                ctx.fillText(
+                    `${Math.floor(player.health)}/${player.maxHealth}`,
+                    120, 115
+                );
+            }
+            
+            ctx.restore();
+        }
+        
+        // ============================================================
+        // 【自检日志 0】脚本开始执行
+        console.log('脚本开始执行，等待 DOMContentLoaded...');
+        
+        // 页面加载完成后初始化
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+        
+    </script>
+</body>
+</html>
